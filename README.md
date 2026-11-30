@@ -10,7 +10,7 @@ PBS uses an API, the documentation can be found here: https://pbs.proxmox.com/do
 
 ## Requirements
 
-Zabbix version 7.2 and higher.
+This fork targets Zabbix 7.0 LTS (template revision 7.0-1). The upstream template targets 7.2 and higher. Import and live PBS validation on 7.0 are pending.
 
 ## Tested versions
 
@@ -18,9 +18,23 @@ This template has been tested on Proxmox Backup Server 3.1 .. 3.4.1
 
 ## Author
 
-nikosch86
+Original author: nikosch86
+
+Zabbix 7.0 fork and active task extension: Canez Linux & Infra. Original MIT license retained.
 
 Source and issue tracker: https://github.com/nikosch86/zabbix-proxmox-backup-server
+
+## Active task monitoring (7.0-1)
+
+The HTTP master item `pbs.tasks.active` queries the PBS running-task API once per polling interval. Dependent items report the total, backup, garbage collection, prune, sync, verification and other active tasks, the oldest active backup duration in seconds, and a JSON list with task type, worker ID, start time and age. Zero is returned only for a successful empty response; invalid responses fail preprocessing. No additional agent or server-side package is required.
+
+| Macro | Default | Purpose |
+| --- | --- | --- |
+| `{$PBS.TASKS.ACTIVE.INTERVAL}` | 30s | Active task polling interval |
+| `{$PBS.TASKS.ACTIVE.NODATA}` | 3m | Missing-data warning |
+| `{$PBS.BACKUP.ACTIVE.MAX.AGE}` | 2h | Long-running backup warning |
+
+Use the numeric dependent items in dashboard Item value and Graph widgets. Active tasks are informational and do not generate a problem merely because they are running. Backup counts on PVE and PBS may describe the same operation and should not be summed.
 
 ## Setup
 
