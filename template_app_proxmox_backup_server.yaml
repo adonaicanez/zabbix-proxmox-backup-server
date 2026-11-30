@@ -1,8 +1,8 @@
 zabbix_export:
-  version: '7.2'
+  version: '7.0'
   template_groups:
-    - uuid: a571c0d144b14fd4a87a9d9b2aa9fcd6
-      name: Templates/Applications
+    - uuid: a8e65467354c4a9788457acc9a1dbe76
+      name: Templates/Custom
   templates:
     - uuid: 8e155e663e5c4a3f93a765d6c30b70cd
       template: 'Proxmox Backup Server by HTTP'
@@ -22,10 +22,15 @@ zabbix_export:
 
         API documentation: https://pbs.proxmox.com/docs/api-viewer/index.html
 
-        Template author: nikosch86
+        Zabbix 7.0 LTS fork by Canez Linux & Infra. Adds active task counters,
+        task details and configurable long-running backup monitoring.
+        Original template author: nikosch86
         Source and issue tracker: https://github.com/nikosch86/zabbix-proxmox-backup-server
+      vendor:
+        name: 'Canez Linux & Infra'
+        version: '7.0-1'
       groups:
-        - name: Templates/Applications
+        - name: Templates/Custom
       items:
         - uuid: 0449b6e2a6ae4e40860479b234035718
           name: 'PBS: API service status'
@@ -530,6 +535,211 @@ zabbix_export:
               dependencies:
                 - name: 'PBS: API service not available'
                   expression: 'last(/Proxmox Backup Server by HTTP/pbs.api.available)<>200'
+        - uuid: 54f071de6f694936a3301331a56a0f17
+          name: 'PBS: Get active tasks'
+          type: HTTP_AGENT
+          key: pbs.tasks.active
+          delay: '{$PBS.TASKS.ACTIVE.INTERVAL}'
+          history: '0'
+          trends: '0'
+          value_type: TEXT
+          description: 'Fetch all currently running tasks once and derive counts, details and longest backup duration. An invalid response is not treated as zero tasks.'
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  return (function normalize(value,now) {
+                    var response=JSON.parse(value);
+                    if (!response || !Array.isArray(response.data)) throw 'Invalid PBS active tasks response';
+                    var result={total:0,backup:0,garbage_collection:0,prune:0,sync:0,verify:0,other:0,backup_max_age:0,tasks:[]};
+                    var prefixes=['backup','garbage_collection','prune','sync','verif'];
+                    var categories=['backup','garbage_collection','prune','sync','verify'];
+                    for(var i=0;i<response.data.length;i++){
+                      var task=response.data[i];
+                      if(!task || typeof task.worker_type!=='string' || !task.worker_type || typeof task.starttime!=='number' || !isFinite(task.starttime) || task.starttime<=0) throw 'Invalid PBS active task';
+                      var category='other';
+                      for(var j=0;j<prefixes.length;j++){if(task.worker_type.indexOf(prefixes[j])===0){category=categories[j];break;}}
+                      var age=Math.max(0,Math.floor(now-task.starttime));
+                      result.total++;
+                      result[category]++;
+                      if(category==='backup') result.backup_max_age=Math.max(result.backup_max_age,age);
+                      result.tasks.push({type:task.worker_type,id:task.worker_id||'',starttime:task.starttime,age:age});
+                    }
+                    return JSON.stringify(result);
+                  })(value, Math.floor(Date.now() / 1000));
+          timeout: 10s
+          url: 'https://{$PBS.HOST}:{$PBS.PORT}/api2/json/nodes/localhost/tasks'
+          query_fields:
+            - name: running
+              value: 'true'
+            - name: limit
+              value: '0'
+          status_codes: '200'
+          follow_redirects: 'NO'
+          headers:
+            - name: Authorization
+              value: 'PBSAPIToken={$PBS.TOKEN.ID}:{$PBS.TOKEN.SECRET}'
+          verify_peer: 'YES'
+          verify_host: 'YES'
+          tags:
+            - tag: component
+              value: raw
+        - uuid: f40d3a9e38184fbaab65a10dd8619859
+          name: 'PBS: Total active tasks'
+          type: DEPENDENT
+          key: pbs.tasks.active.total
+          delay: '0'
+          history: 30d
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.total
+          master_item:
+            key: pbs.tasks.active
+          tags:
+            - tag: component
+              value: backup
+          triggers:
+            - uuid: 63d4c1af2b9e4567a183afbc05f298a1
+              expression: 'nodata(/Proxmox Backup Server by HTTP/pbs.tasks.active.total,{$PBS.TASKS.ACTIVE.NODATA})=1'
+              name: 'PBS: Active task monitoring has no data'
+              priority: WARNING
+              description: 'Check the API, token permissions, certificate and proxy connectivity.'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: 0ced4c2c391d4c32959e75b2af61bdf1
+          name: 'PBS: Active backup tasks'
+          type: DEPENDENT
+          key: pbs.tasks.active.backup
+          delay: '0'
+          history: 30d
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.backup
+          master_item:
+            key: pbs.tasks.active
+          tags:
+            - tag: component
+              value: backup
+        - uuid: 249f34ab180d4e7ab8797db6a43a64b4
+          name: 'PBS: Active garbage collection tasks'
+          type: DEPENDENT
+          key: pbs.tasks.active.garbage_collection
+          delay: '0'
+          history: 30d
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.garbage_collection
+          master_item:
+            key: pbs.tasks.active
+          tags:
+            - tag: component
+              value: backup
+        - uuid: 62deedcb489a45d7b48fe2c90ae127d1
+          name: 'PBS: Active prune tasks'
+          type: DEPENDENT
+          key: pbs.tasks.active.prune
+          delay: '0'
+          history: 30d
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.prune
+          master_item:
+            key: pbs.tasks.active
+          tags:
+            - tag: component
+              value: backup
+        - uuid: 37e1ef424eb6464ea65c4cb8707e3b2c
+          name: 'PBS: Active sync tasks'
+          type: DEPENDENT
+          key: pbs.tasks.active.sync
+          delay: '0'
+          history: 30d
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.sync
+          master_item:
+            key: pbs.tasks.active
+          tags:
+            - tag: component
+              value: backup
+        - uuid: 8b9409c1892f4b0a8431203189fdbd93
+          name: 'PBS: Active verify tasks'
+          type: DEPENDENT
+          key: pbs.tasks.active.verify
+          delay: '0'
+          history: 30d
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.verify
+          master_item:
+            key: pbs.tasks.active
+          tags:
+            - tag: component
+              value: backup
+        - uuid: ab60c4f30d804bbaa18253b97612c0c7
+          name: 'PBS: Active other tasks'
+          type: DEPENDENT
+          key: pbs.tasks.active.other
+          delay: '0'
+          history: 30d
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.other
+          master_item:
+            key: pbs.tasks.active
+          tags:
+            - tag: component
+              value: backup
+        - uuid: 8c40eed7cb8e4c8b99286e7e16409ff2
+          name: 'PBS: Longest active backup duration'
+          type: DEPENDENT
+          key: pbs.tasks.active.backup_max_age
+          delay: '0'
+          history: 30d
+          units: s
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.backup_max_age
+          master_item:
+            key: pbs.tasks.active
+          tags:
+            - tag: component
+              value: backup
+          triggers:
+            - uuid: eb9b32a04b7345b1a158927873f8cb2f
+              expression: 'last(/Proxmox Backup Server by HTTP/pbs.tasks.active.backup_max_age)>{$PBS.BACKUP.ACTIVE.MAX.AGE} and nodata(/Proxmox Backup Server by HTTP/pbs.tasks.active.backup_max_age,{$PBS.TASKS.ACTIVE.NODATA})=0'
+              name: 'PBS: Backup running longer than expected'
+              priority: WARNING
+              description: 'At least one active backup exceeds the configured duration.'
+              tags:
+                - tag: scope
+                  value: performance
+        - uuid: f54ca1f65e9248d8a94b40a4c975a14b
+          name: 'PBS: Active task details'
+          type: DEPENDENT
+          key: pbs.tasks.active.tasks
+          delay: '0'
+          history: 7d
+          value_type: TEXT
+          trends: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.tasks
+          master_item:
+            key: pbs.tasks.active
+          tags:
+            - tag: component
+              value: backup
       discovery_rules:
         - uuid: de800b33f3054bb5a49d5e68f4c7851a
           name: 'PBS: Backup group discovery'
@@ -1146,7 +1356,21 @@ zabbix_export:
                   operator: LIKE
                   value: Wearout
                   discover: NO_DISCOVER
+      tags:
+        - tag: class
+          value: software
+        - tag: target
+          value: proxmox-backup-server
       macros:
+        - macro: '{$PBS.TASKS.ACTIVE.INTERVAL}'
+          value: 30s
+          description: 'Polling interval for active tasks.'
+        - macro: '{$PBS.TASKS.ACTIVE.NODATA}'
+          value: 3m
+          description: 'Alert when active task collection has no data for this period. Keep above the polling interval.'
+        - macro: '{$PBS.BACKUP.ACTIVE.MAX.AGE}'
+          value: 2h
+          description: 'Warning threshold for the longest currently running backup.'
         - macro: '{$PBS.DATASTORE.AVAILABLE.MIN}'
           value: '10737418240'
           description: 'Minimum available space in a datastore, in bytes (defaults to 10 GiB). Can be overridden per datastore using the {#DATASTORE.NAME} macro context.'
