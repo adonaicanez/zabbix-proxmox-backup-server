@@ -10,7 +10,7 @@ PBS uses an API, the documentation can be found here: https://pbs.proxmox.com/do
 
 ## Requirements
 
-This fork targets Zabbix 7.0 LTS (template revision 7.0-1). The upstream template targets 7.2 and higher. Import and live PBS validation on 7.0 are pending.
+This fork targets Zabbix 7.0 LTS (template revision 7.0-2). The upstream template targets 7.2 and higher. Revision 7.0-1 was successfully imported on Zabbix 7.0.32, and active backup counts were verified against real backups. Revision 7.0-2 adds an informational trigger; live trigger validation is pending.
 
 ## Tested versions
 
@@ -34,7 +34,7 @@ The HTTP master item `pbs.tasks.active` queries the PBS running-task API once pe
 | `{$PBS.TASKS.ACTIVE.NODATA}` | 3m | Missing-data warning |
 | `{$PBS.BACKUP.ACTIVE.MAX.AGE}` | 2h | Long-running backup warning |
 
-Use the numeric dependent items in dashboard Item value and Graph widgets. Active tasks are informational and do not generate a problem merely because they are running. Backup counts on PVE and PBS may describe the same operation and should not be summed.
+Use the numeric dependent items in dashboard Item value and Graph widgets. Since revision 7.0-2, `PBS: Backup in progress` raises an Information-severity event when the active backup count exceeds zero and automatically recovers when it returns to zero. The event has tags `scope=notice` and `activity=backup`; exclude these events from notification actions if dashboard-only visibility is desired. Other running task counts remain metrics only. Backup counts on PVE and PBS may describe the same operation and should not be summed.
 
 ## Setup
 
