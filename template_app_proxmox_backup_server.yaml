@@ -28,7 +28,7 @@ zabbix_export:
         Source and issue tracker: https://github.com/nikosch86/zabbix-proxmox-backup-server
       vendor:
         name: 'Canez Linux & Infra'
-        version: '7.0-1'
+        version: '7.0-2'
       groups:
         - name: Templates/Custom
       items:
@@ -623,6 +623,18 @@ zabbix_export:
           tags:
             - tag: component
               value: backup
+          triggers:
+            - uuid: a6d7e3f927fa4c2a8bf79f6713cae118
+              expression: 'last(/Proxmox Backup Server by HTTP/pbs.tasks.active.backup)>0'
+              name: 'PBS: Backup in progress'
+              opdata: 'Active backups: {ITEM.LASTVALUE1}'
+              priority: INFO
+              description: 'Informational event while one or more backup tasks are active. Recovers automatically when the count returns to zero. Exclude the activity tag from notification actions if dashboard-only events are desired.'
+              tags:
+                - tag: scope
+                  value: notice
+                - tag: activity
+                  value: backup
         - uuid: 249f34ab180d4e7ab8797db6a43a64b4
           name: 'PBS: Active garbage collection tasks'
           type: DEPENDENT
